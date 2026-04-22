@@ -3,626 +3,1042 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>2.5D Beat Em Up - Phase 2 Combat</title>
+    <title>Streets of Code - 2.5D Beat Em Up</title>
     <style>
-        * { margin: 0; padding: 0; box-sizing: border-box; }
-        body { background: #1a1a2e; display: flex; justify-content: center; align-items: center; min-height: 100vh; font-family: monospace; overflow: hidden; }
-        #container { position: relative; border: 4px solid #4a4a6a; }
-        canvas { display: block; background: linear-gradient(to bottom, #2d2d44, #1a1a2e); }
-        #ui { position: absolute; top: 10px; left: 10px; color: #fff; font-size: 14px; text-shadow: 2px 2px 4px rgba(0,0,0,0.8); pointer-events: none; }
-        #debug { position: absolute; top: 10px; right: 10px; color: #ff0; font-size: 12px; text-align: right; pointer-events: none; }
-        .hint { position: absolute; bottom: 10px; left: 10px; color: #aaa; font-size: 12px; pointer-events: none; }
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #111;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            overflow: hidden;
+            font-family: 'Courier New', Courier, monospace;
+            color: white;
+            user-select: none;
+        }
+        #gameContainer {
+            position: relative;
+            box-shadow: 0 0 20px rgba(0,0,0,0.8);
+            border: 4px solid #333;
+        }
+        canvas {
+            display: block;
+            background-color: #000;
+        }
+        #ui-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+        }
+        .hud-element {
+            position: absolute;
+            text-shadow: 2px 2px 0 #000;
+        }
+        #player-hud {
+            top: 10px;
+            left: 10px;
+        }
+        #enemy-hud {
+            top: 10px;
+            right: 10px;
+            text-align: right;
+        }
+        #score-hud {
+            top: 10px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 24px;
+            font-weight: bold;
+            color: #FFD700;
+        }
+        #wave-hud {
+            bottom: 10px;
+            left: 10px;
+            font-size: 16px;
+            color: #aaa;
+        }
+        #message-area {
+            position: absolute;
+            top: 30%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 48px;
+            font-weight: bold;
+            color: #FF4444;
+            text-shadow: 3px 3px 0 #000;
+            display: none;
+            text-align: center;
+        }
+        .bar-container {
+            width: 200px;
+            height: 20px;
+            background: #333;
+            border: 2px solid #fff;
+            margin-bottom: 5px;
+        }
+        .bar-fill {
+            height: 100%;
+            transition: width 0.2s;
+        }
+        #player-health-bar { background: #4A90E2; width: 100%; }
+        #player-special-bar { background: #9B59B6; width: 100%; height: 10px; margin-top: 2px; }
+        #enemy-health-bar { background: #E74C3C; width: 100%; }
+        .label { font-size: 14px; margin-bottom: 2px; }
+        #controls-hint {
+            position: absolute;
+            bottom: 10px;
+            right: 10px;
+            font-size: 12px;
+            color: #666;
+            text-align: right;
+        }
     </style>
 </head>
 <body>
-    <div id="container">
-        <canvas id="canvas" width="1024" height="768"></canvas>
-        <div id="ui">
-            <div>FPS: <span id="fps">0</span></div>
-            <div>State: <span id="state">IDLE</span></div>
-            <div>Health: <span id="hp">100</span></div>
-            <div>Wave: <span id="wave">1</span></div>
+
+<div id="gameContainer">
+    <canvas id="gameCanvas" width="800" height="600"></canvas>
+    <div id="ui-layer">
+        <div id="player-hud" class="hud-element">
+            <div class="label">PLAYER</div>
+            <div class="bar-container"><div id="player-health-bar" class="bar-fill"></div></div>
+            <div class="bar-container" style="height:10px; border:1px solid #fff;"><div id="player-special-bar" class="bar-fill"></div></div>
+            <div id="combo-display" style="font-size:12px; color:#FFD700; margin-top:2px;">COMBO x0</div>
         </div>
-        <div id="debug">
-            <div>Enemies: <span id="enemies">0</span></div>
-            <div>Total Spawned: <span id="totalSpawned">0</span></div>
-            <div>Last Hit: <span id="hitinfo">None</span></div>
+        
+        <div id="score-hud" class="hud-element">SCORE: <span id="score-val">0</span></div>
+        
+        <div id="enemy-hud" class="hud-element" style="display:none;">
+            <div class="label">ENEMY</div>
+            <div class="bar-container"><div id="enemy-health-bar" class="bar-fill"></div></div>
         </div>
-        <div class="hint">ARROWS: Move | Z: Attack | X: Jump | R: Respawn</div>
+        
+        <div id="wave-hud" class="hud-element">WAVE: <span id="wave-val">1</span> | ENEMIES: <span id="enemies-val">0</span></div>
+        <div id="message-area">LOCKED!</div>
+        
+        <div id="controls-hint">
+            ARROWS: Move | Z: Attack | X: Jump | X+Z: Special<br>
+            Double-Tap Up/Down: Dash | Walk into Enemy: Grab
+        </div>
     </div>
+</div>
+
 <script>
+/**
+ * STREETS OF CODE - Phase 7 Complete Engine
+ * A modular 2.5D Beat 'Em Up Engine
+ */
+
+// --- CONFIGURATION ---
 const C = {
-    SW: 1024, SH: 768, FT: 200, FB: 700, FL: 50, FR: 974,
-    PW: 50, PH: 100, EW: 50, EH: 100,
-    WS: 5, RS: 10, JF: -15, G: 0.8,
-    AD: 300, ZT: 40, AR: 60, PD: 25, ED: 10,
-    HSD: 500, KBF: 12, KBD: 0.85, ID: 300, FD: 100,
-    PMH: 100, EMH: 50, DTW: 200, SOY: 5, SS: 0.3
+    GRAVITY: 0.6,
+    FRICTION: 0.85,
+    WALK_SPEED: 4,
+    RUN_SPEED: 7,
+    DEPTH_SPEED: 3,
+    MIN_Z: 120,
+    MAX_Z: 450,
+    Z_TOLERANCE: 50,
+    GROUND_Y: 420,
+    ATTACK_COOLDOWN: 20,
+    COMBO_WINDOW: 40,
+    KNOCKBACK_FORCE: 12,
+    HIT_STUN: 40,
+    SPECIAL_COST: 15,
+    SPECIAL_COOLDOWN: 120
 };
 
-class Input {
-    constructor() { this.keys = {}; this.lkt = {};
+// --- AUDIO SYSTEM (Placeholder) ---
+const AudioSys = {
+    enabled: true,
+    play: function(name) {
+        if (!this.enabled) return;
+        // Placeholder: In a real implementation, this would play an Audio object
+        // console.log(`[AUDIO] Playing: ${name}`);
+    }
+};
+
+// --- INPUT MANAGER ---
+class InputManager {
+    constructor() {
+        this.keys = {};
+        this.prevKeys = {};
+        this.tapTimes = {};
+        
         window.addEventListener('keydown', e => {
-            const k = e.code;
-            if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','KeyZ','KeyX'].includes(k)) e.preventDefault();
-            if(k==='ArrowUp'||k==='ArrowDown') {
-                const now = Date.now(), lt = this.lkt[k]||0;
-                if(now - lt < C.DTW) window.dispatchEvent(new CustomEvent('doubleTap',{detail:{key:k}}));
-                this.lkt[k] = now;
+            this.keys[e.code] = true;
+            if (!this.prevKeys[e.code]) {
+                this.tapTimes[e.code] = Date.now();
             }
-            this.keys[k] = true;
         });
         window.addEventListener('keyup', e => this.keys[e.code] = false);
     }
-    isPressed(k) { return this.keys[k] === true; }
-    getDir() {
-        let dx=0, dz=0;
-        if(this.isHeld('ArrowLeft')) dx=-1; if(this.isHeld('ArrowRight')) dx=1;
-        if(this.isHeld('ArrowUp')) dz=-1; if(this.isHeld('ArrowDown')) dz=1;
-        if(dx&&dz) { const l=Math.sqrt(dx*dx+dz*dz); dx/=l; dz/=l; }
-        return {x:dx,z:dz};
+
+    isDown(code) { return !!this.keys[code]; }
+    isPressed(code) { return this.keys[code] && !this.prevKeys[code]; }
+    
+    getAxis() {
+        let x = 0, z = 0;
+        if (this.isDown('ArrowLeft')) x = -1;
+        if (this.isDown('ArrowRight')) x = 1;
+        if (this.isDown('ArrowUp')) z = -1;
+        if (this.isDown('ArrowDown')) z = 1;
+        return { x, z };
     }
-    isHeld(k) { return this.keys[k]; }
-}
 
-const ES = { IDLE:'IDLE', WALK:'WALK', RUN:'RUN', ATTACK:'ATTACK', JUMP:'JUMP', HURT:'HURT', DEAD:'DEAD' };
+    isDoubleTap(code) {
+        const now = Date.now();
+        const last = this.tapTimes[code];
+        return (last && (now - last < 200));
+    }
 
-class State {
-    constructor(e) { this.e = e; this.name = ''; }
-    enter() {} exit() {} update(dt) {} render(ctx) {}
-}
-
-class Idle extends State {
-    constructor(e) { super(e); this.name = ES.IDLE; }
-    update(dt) {
-        const d = game.input.getDir();
-        if(d.x||d.z) { this.e.setState(new Walk(this.e)); return; }
-        if(game.input.isPressed('KeyZ')) { this.e.setState(new Attack(this.e)); return; }
-        if(game.input.isPressed('KeyX')) { this.e.setState(new Jump(this.e)); return; }
+    update() {
+        this.prevKeys = { ...this.keys };
     }
 }
 
-class Walk extends State {
-    constructor(e) { super(e); this.name = ES.WALK; }
-    enter() { this.e.af=0; this.e.at=0; }
-    update(dt) {
-        const d = game.input.getDir();
-        if(d.z && this.e.wd) { this.e.wd=false; this.e.setState(new Run(this.e)); return; }
-        if(!d.x&&!d.z) { this.e.setState(new Idle(this.e)); return; }
-        if(game.input.isPressed('KeyZ')) { this.e.setState(new Attack(this.e)); return; }
-        if(game.input.isPressed('KeyX')) { this.e.setState(new Jump(this.e)); return; }
-        this.e.vx = d.x*C.WS; this.e.vz = d.z*C.WS;
-        this.e.at += dt;
-        if(this.e.at > 100) { this.e.af=(this.e.af+1)%4; this.e.at=0; }
-    }
-}
+// --- GAME STATES ---
+const STATE = {
+    TITLE: 0,
+    PLAYING: 1,
+    GAMEOVER: 2,
+    VICTORY: 3
+};
 
-class Run extends State {
-    constructor(e) { super(e); this.name = ES.RUN; }
-    enter() { this.e.dt=0; this.e.dd=300; }
-    update(dt) {
-        this.e.dt += dt;
-        if(this.e.dt >= this.e.dd) { this.e.setState(new Idle(this.e)); return; }
-        const d = game.input.getDir();
-        if(d.x||d.z) { this.e.vx=d.x*C.RS; this.e.vz=d.z*C.RS; }
-        if(game.input.isPressed('KeyZ')) { this.e.setState(new Attack(this.e)); return; }
-    }
-}
-
-class Attack extends State {
-    constructor(e) { super(e); this.name = ES.ATTACK; }
-    enter() {
-        this.e.at=0; this.e.as=Date.now(); this.e.hh=false;
-        const dir = this.e.fd||1;
-        this.e.ah = { x:this.e.x+(dir*C.PW), y:this.e.y, z:this.e.z, w:C.AR, h:this.e.h, d:C.ZT };
-    }
-    update(dt) {
-        this.e.at += dt;
-        const el = Date.now()-this.e.as;
-        if(this.e.ah) { const dir=this.e.fd||1; this.e.ah.x=this.e.x+(dir*C.PW/2); this.e.ah.z=this.e.z; }
-        if(el < C.AD/2 && !this.e.hh) this.checkHits();
-        if(el >= C.AD) { this.e.ah=null; this.e.setState(new Idle(this.e)); }
-    }
-    checkHits() {
-        if(!this.e.ah) return;
-        for(const o of game.entities) {
-            if(o===this.e||o.dead) continue;
-            if(this.coll(o)) {
-                const dmg = this.e.type==='player'?C.PD:C.ED;
-                o.takeDamage(dmg, this.e.x);
-                this.e.hh=true;
-                game.lastHit = this.e.type+' hit '+o.type;
-                this.e.ah=null;
-                break;
-            }
-        }
-    }
-    coll(o) {
-        if(!this.e.ah) return false;
-        const a=this.e.ah, b={x:o.x,y:o.y,z:o.z,w:o.width,h:o.height,d:C.ZT};
-        return (a.x<b.x+b.w && a.x+a.w>b.x) && (a.y<b.y+b.h && a.y+a.h>b.y) && Math.abs(a.z-b.z)<C.ZT;
-    }
-    render(ctx) {
-        if(this.e.ah) { ctx.fillStyle='rgba(255,255,0,0.3)'; ctx.fillRect(this.e.ah.x,this.e.ah.y,this.e.ah.w,this.e.ah.h); }
-    }
-}
-
-class Jump extends State {
-    constructor(e) { super(e); this.name = ES.JUMP; }
-    enter() { this.e.vy=C.JF; this.e.air=true; }
-    update(dt) {
-        this.e.vy += C.G; this.e.vx*=0.95; this.e.vz*=0.95;
-        if(this.e.y >= C.FB-this.e.height) {
-            this.e.y=C.FB-this.e.height; this.e.vy=0; this.e.air=false;
-            this.e.setState(new Idle(this.e)); return;
-        }
-        if(game.input.isPressed('KeyZ')) { this.e.setState(new Attack(this.e)); return; }
-    }
-}
-
-class Hurt extends State {
-    constructor(e) { super(e); this.name = ES.HURT; }
-    enter() {
-        this.e.inv=true; this.e.it=C.ID; this.e.flash=true; this.e.ft=C.FD;
-        this.e.hst=C.HSD;
-        const kd = this.e.kbd || -this.e.fd;
-        this.e.vx = kd*C.KBF; this.e.vy=-5; this.e.vz=0;
-    }
-    update(dt) {
-        this.e.vy+=C.G; this.e.vx*=C.KBD;
-        this.e.hst-=dt; this.e.it-=dt; this.e.ft-=dt;
-        if(this.e.ft<=0) this.e.flash=false;
-        if(this.e.it<=0) this.e.inv=false;
-        if(this.e.y>=C.FB-this.e.height) { this.e.y=C.FB-this.e.height; this.e.vy=0; }
-        if(this.e.hst<=0) { this.e.kbd=0; this.e.setState(new Idle(this.e)); }
-    }
-    exit() { this.e.flash=false; }
-}
-
-class Dead extends State {
-    constructor(e) { super(e); this.name = ES.DEAD; }
-    enter() { this.e.deatht=2000; this.e.vx=0; this.e.vz=0; }
-    update(dt) {
-        if(this.e.y<C.FB-this.e.height) {
-            this.e.vy+=C.G; this.e.y+=this.e.vy;
-            if(this.e.y>=C.FB-this.e.height) { this.e.y=C.FB-this.e.height; this.e.vy=0; }
-        }
-        this.e.deatht -= dt;
-    }
-    shouldRemove() { return this.e.deatht <= 0; }
-}
-
+// --- ENTITY BASE CLASS ---
 class Entity {
-    constructor(x,y,z,w,h,type) {
-        this.x=x;this.y=y;this.z=z;this.width=w;this.height=h;this.type=type;
-        this.vx=0;this.vy=0;this.vz=0;this.fd=1;this.af=0;this.at=0;this.air=false;this.wd=false;
-        this.ah=null;this.atk=0;this.hh=false;
-        this.maxHp = type==='player'?C.PMH:C.EMH;
-        this.dmg = type==='player'?C.PD:C.ED;
-        this.hp = this.maxHp;
-        this.inv=false;this.it=0;this.flash=false;this.ft=0;this.hst=0;this.kbd=0;
-        this.dead=false;this.deatht=0;
-        this.state = new Idle(this);
-        window.addEventListener('doubleTap', e => this.onDT(e));
+    constructor(x, z, w, h, color, type) {
+        this.x = x;
+        this.y = C.GROUND_Y;
+        this.z = z;
+        this.w = w;
+        this.h = h;
+        this.color = color;
+        this.type = type;
+        
+        this.vx = 0;
+        this.vy = 0;
+        this.vz = 0;
+        
+        this.health = 100;
+        this.maxHealth = 100;
+        this.state = 'IDLE';
+        this.facing = 1;
+        this.timer = 0;
+        this.flashTime = 0;
+        
+        this.hitbox = { active: false, x:0, y:0, w:0, h:0, dmg:0 };
     }
-    onDT(e) {
-        if(this.state.name!==ES.IDLE && this.state.name!==ES.WALK) return;
-        const d = game.input.getDir();
-        if((e.detail.key==='ArrowUp'&&d.z<0)||(e.detail.key==='ArrowDown'&&d.z>0)) this.wd=true;
-    }
-    setState(ns) {
-        if(this.state.exit) this.state.exit();
-        this.state=ns;
-        if(this.state.enter) this.state.enter();
-    }
-    takeDamage(amt, ax) {
-        if(this.inv||this.dead) return false;
-        this.hp -= amt;
-        this.kbd = ax<this.x?1:-1;
-        this.setState(new Hurt(this));
-        if(this.hp<=0) this.die();
-        return true;
-    }
-    die() { this.hp=0;this.dead=true;this.setState(new Dead(this)); }
-    update(dt) {
-        if(this.dead) { if(this.state.shouldRemove) return this.state.shouldRemove(); return false; }
-        this.state.update(dt);
-        this.x+=this.vx;this.y+=this.vy;this.z+=this.vz;
-        if(this.y<C.FB-this.height) { this.vy+=C.G;this.air=true; }
-        else { this.y=C.FB-this.height;this.vy=0;this.air=false; }
-        this.vx*=0.9;this.vz*=0.9;
-        if(this.vx) this.fd=Math.sign(this.vx);
-        this.x=Math.max(C.FL,Math.min(C.FR-this.width,this.x));
-        this.z=Math.max(C.FT,Math.min(C.FB-this.height,this.z));
-        return false;
-    }
-    render(ctx) {
-        this.shadow(ctx);
-        ctx.save();
-        const s = 0.5+(this.z-C.FT)/(C.FB-C.FT)*0.5;
-        ctx.scale(s,s);
-        let col;
-        if(this.dead) col='#555';
-        else if(this.flash) col=(Math.floor(Date.now()/50)%2===0)?'#FFF':this.baseCol();
-        else col=this.baseCol();
-        ctx.fillStyle=col;
-        ctx.fillRect(this.x/s,this.y/s,this.width,this.height);
-        ctx.fillStyle='#2C3E50';
-        const ix=this.fd>0?(this.x+this.width-10)/s:this.x/s;
-        ctx.fillRect(ix,(this.y+20)/s,10,10);
-        if(this.hp<this.maxHp&&!this.dead) {
-            const bw=40,bh=5,pct=this.hp/this.maxHp;
-            ctx.fillStyle='#333';ctx.fillRect((this.x+this.width/2-bw/2)/s,(this.y-15)/s,bw,bh);
-            ctx.fillStyle=pct>0.5?'#0F0':pct>0.25?'#FF0':'#F00';
-            ctx.fillRect((this.x+this.width/2-bw/2)/s,(this.y-15)/s,bw*pct,bh);
+
+    update() {
+        this.x += this.vx;
+        this.z += this.vz;
+        this.y += this.vy;
+        
+        if (this.y < C.GROUND_Y) {
+            this.vy += C.GRAVITY;
+        } else {
+            this.y = C.GROUND_Y;
+            this.vy = 0;
         }
-        if(this.dead) {
-            ctx.fillStyle='#F00';ctx.font='bold 16px monospace';ctx.textAlign='center';
-            ctx.fillText('DEAD',(this.x+this.width/2)/s,(this.y-20)/s);
+        
+        this.vx *= C.FRICTION;
+        this.vz *= C.FRICTION;
+        
+        this.z = Math.max(C.MIN_Z, Math.min(C.MAX_Z, this.z));
+        if (this.state !== 'HURT' && this.state !== 'GRABBED') {
+             this.x = Math.max(0, Math.min(2000, this.x)); 
         }
-        if(this.state.render) this.state.render(ctx);
-        ctx.restore();
+
+        if (this.vx > 0.1) this.facing = 1;
+        if (this.vx < -0.1) this.facing = -1;
+
+        if (this.timer > 0) this.timer--;
+        if (this.flashTime > 0) this.flashTime--;
+
+        if (this.timer === 0 && (this.state === 'ATTACK1' || this.state === 'ATTACK2' || this.state === 'ATTACK3')) {
+            this.hitbox.active = false;
+            this.state = 'IDLE';
+        }
+        
+        if (this.state === 'HURT' && this.timer === 0) {
+            this.state = 'IDLE';
+        }
+        
+        if (this.health <= 0 && this.state !== 'DEAD') {
+            this.die();
+        }
     }
-    shadow(ctx) {
-        const sy=this.y+this.height+C.SOY,sw=this.width*(1-C.SS),sx=this.x+(this.width-sw)/2;
-        ctx.fillStyle='rgba(0,0,0,'+C.SS+')';
-        ctx.beginPath();ctx.ellipse(sx+sw/2,sy,sw/2,this.height*C.SS/2,0,0,Math.PI*2);ctx.fill();
+
+    draw(ctx, camX) {
+        if (this.state === 'DEAD') return;
+
+        const screenX = this.x - camX;
+        
+        ctx.fillStyle = 'rgba(0,0,0,0.4)';
+        ctx.beginPath();
+        ctx.ellipse(screenX + this.w/2, this.y + this.h - 5, this.w/2, 10, 0, 0, Math.PI*2);
+        ctx.fill();
+
+        if (this.flashTime > 0) {
+            ctx.fillStyle = '#fff';
+        } else if (this.state === 'GRABBED') {
+            ctx.fillStyle = '#8e44ad';
+        } else {
+            ctx.fillStyle = this.color;
+        }
+
+        ctx.fillRect(screenX, this.y, this.w, this.h);
+        
+        ctx.fillStyle = '#fff';
+        const eyeX = this.facing === 1 ? screenX + this.w - 8 : screenX + 4;
+        ctx.fillRect(eyeX, this.y + 8, 6, 6);
+
+        if (this.weapon) {
+            ctx.fillStyle = this.weapon.type === 'gun' ? '#555' : '#8B4513';
+            const wx = this.facing === 1 ? screenX + this.w : screenX - 20;
+            ctx.fillRect(wx, this.y + 20, 20, 8);
+            
+            if (this.weapon.type === 'gun' && this.weapon.firing) {
+                ctx.fillStyle = '#FFD700';
+                ctx.beginPath();
+                ctx.arc(this.facing === 1 ? wx + 25 : wx - 5, this.y + 24, 8, 0, Math.PI*2);
+                ctx.fill();
+            }
+        }
     }
-    baseCol() { return this.type==='player'?'#4A90E2':this.type==='enemy'?'#E74C3C':'#9B59B6'; }
+
+    takeDamage(amount, kbx, kbz) {
+        if (this.state === 'HURT' || this.state === 'DEAD' || this.state === 'GRABBED') return;
+        
+        this.health -= amount;
+        this.flashTime = 10;
+        this.state = 'HURT';
+        this.timer = C.HIT_STUN;
+        
+        this.vx = kbx * C.KNOCKBACK_FORCE;
+        this.vz = (kbz || 0) * 5;
+        
+        Game.spawnFloatingText(Math.floor(amount), this.x, this.y - 20);
+        AudioSys.play('hit');
+    }
+
+    die() {
+        this.state = 'DEAD';
+        this.health = 0;
+        Game.addScore(this.type === 'enemy' ? 100 : 0);
+        AudioSys.play('die');
+        
+        if (Math.random() < 0.3) {
+            Game.createProp(this.x, this.z);
+        }
+    }
 }
 
+// --- PLAYER CLASS ---
 class Player extends Entity {
-    constructor(x,y,z) { super(x,y,z,C.PW,C.PH,'player'); this.input=game.input; }
-    update(dt) { super.update(dt); }
-}
-
-class Enemy extends Entity {
-    constructor(x,y,z) { 
-        super(x,y,z,C.EW,C.EH,'enemy'); 
-        this.aiT=0;
-        this.aiState='idle'; // idle, chase, attack, telegraph
-        this.tgt=null;
-        this.attackTelegraphTime=0;
-        this.telegraphDuration=400; // 400ms telegraph before attack lands
-        this.attackCooldown=0;
-        this.preferredZOffset=0; // Slight Z offset to avoid walking directly into punches
+    constructor(x, z) {
+        super(x, z, 40, 70, '#3498db', 'player');
+        this.comboCount = 0;
+        this.comboTimer = 0;
+        this.specialMeter = 100;
+        this.specialCooldown = 0;
+        this.grabTarget = null;
+        this.weapon = null;
     }
-    
-    update(dt) {
-        if(this.dead) return super.update(dt);
-        
-        this.tgt=game.player;
-        this.attackCooldown -= dt;
-        
-        // Only update AI decision when not in a state
-        if(this.aiState!=='telegraph' && !this.state.name.includes('ATTACK') && !this.state.name.includes('HURT')) {
-            this.aiT -= dt;
-            
-            if(this.aiT<=0 && this.tgt && !this.tgt.dead) {
-                this.makeDecision();
+
+    update(input, enemies, props) {
+        if (this.state === 'DEAD') return;
+
+        if (input.isPressed('KeyX') && input.isDown('KeyZ')) {
+            this.trySpecial(enemies);
+        }
+
+        if (this.state === 'IDLE' || this.state === 'WALK') {
+            for (let e of enemies) {
+                if (e.state === 'IDLE' || e.state === 'HURT' || e.state === 'WALK') {
+                    if (Math.abs((this.x + this.w/2) - (e.x + e.w/2)) < 30 && 
+                        Math.abs(this.z - e.z) < 20) {
+                        if (input.isDown('ArrowLeft') || input.isDown('ArrowRight')) {
+                            this.startGrab(e);
+                            break;
+                        }
+                    }
+                }
             }
         }
-        
-        // Handle different AI states
-        switch(this.aiState) {
-            case 'chase':
-                this.handleChase(dt);
-                break;
-            case 'telegraph':
-                this.handleTelegraph(dt);
-                break;
-            case 'idle':
-            default:
-                this.vx *= 0.9;
-                this.vz *= 0.9;
-                break;
-        }
-        
-        super.update(dt);
-    }
-    
-    makeDecision() {
-        if(!this.tgt || this.tgt.dead) {
-            this.aiState = 'idle';
-            this.aiT = 1000;
-            return;
-        }
-        
-        const dx = this.tgt.x - this.x;
-        const dz = this.tgt.z - this.z;
-        const dist = Math.sqrt(dx*dx + dz*dz);
-        const xDist = Math.abs(dx);
-        const zDist = Math.abs(dz);
-        
-        // Arcade Logic: Check Z alignment first, then X distance
-        if(zDist > C.ZT * 1.5) {
-            // Z is too far - prioritize aligning depth first
-            this.aiState = 'chase';
-            this.aiT = 800 + Math.random() * 600;
-        } else if(xDist < 70 && this.attackCooldown <= 0) {
-            // Close enough and cooldown ready - prepare to attack
-            this.aiState = 'telegraph';
-            this.attackTelegraphTime = this.telegraphDuration;
-            this.fd = dx > 0 ? 1 : -1; // Face the player
-        } else if(xDist > 120) {
-            // Too far on X - move closer
-            this.aiState = 'chase';
-            this.aiT = 600 + Math.random() * 800;
-        } else {
-            // In good position but not attacking - wait or wander slightly
-            if(Math.random() < 0.3) {
-                this.aiState = 'wander';
-                this.aiT = 500 + Math.random() * 500;
+
+        if (this.state === 'GRABBING') {
+            if (this.grabTarget && this.grabTarget.state === 'GRABBED') {
+                this.x += this.grabTarget.x - this.grabTarget.lastX;
+                this.grabTarget.lastX = this.grabTarget.x;
+                
+                if (input.isPressed('KeyZ')) {
+                    this.grabStrike();
+                } else if (input.isPressed('KeyX')) {
+                    this.grabThrow();
+                }
             } else {
-                this.aiState = 'idle';
-                this.aiT = 300 + Math.random() * 400;
+                this.state = 'IDLE';
+            }
+            return;
+        }
+
+        const axis = input.getAxis();
+        
+        if (axis.x !== 0 || axis.z !== 0) {
+            if (this.state === 'IDLE') this.state = 'WALK';
+            if (this.state === 'WALK') {
+                let speed = C.WALK_SPEED;
+                if (input.isDoubleTap('ArrowUp') || input.isDoubleTap('ArrowDown')) {
+                    speed = C.RUN_SPEED;
+                    this.vz = axis.z * speed;
+                    this.vx = axis.x * speed;
+                    AudioSys.play('dash');
+                } else {
+                    this.vx = axis.x * speed;
+                    this.vz = axis.z * C.DEPTH_SPEED;
+                }
+            }
+        } else {
+            if (this.state === 'WALK') this.state = 'IDLE';
+        }
+
+        if (input.isPressed('KeyX') && this.y === C.GROUND_Y) {
+            this.vy = -14;
+            AudioSys.play('jump');
+        }
+
+        if (input.isPressed('KeyZ') && this.y === C.GROUND_Y) {
+            this.performAttack();
+        }
+        
+        if (this.weapon) {
+            if (this.weapon.type === 'gun' && input.isDown('KeyZ') && this.state === 'IDLE') {
+                this.fireGun();
+            }
+            if (this.weapon.durability <= 0) {
+                this.weapon = null;
+            }
+        }
+
+        if (this.specialMeter < 100 && this.specialCooldown <= 0) this.specialMeter += 0.1;
+
+        if (this.specialCooldown > 0) this.specialCooldown--;
+        if (this.comboTimer > 0) {
+            this.comboTimer--;
+            if (this.comboTimer === 0) this.comboCount = 0;
+        }
+
+        super.update();
+        
+        for (let i = props.length - 1; i >= 0; i--) {
+            let p = props[i];
+            if (p.type === 'food' || p.type === 'weapon') {
+                if (Math.abs((this.x+this.w/2) - (p.x+p.w/2)) < 40 && Math.abs(this.z - p.z) < 30) {
+                    if (p.type === 'food') {
+                        this.health = Math.min(this.maxHealth, this.health + 25);
+                        Game.spawnFloatingText("+25 HP", this.x, this.y - 40, '#0f0');
+                        props.splice(i, 1);
+                        AudioSys.play('eat');
+                    } else if (p.type === 'weapon') {
+                        if (input.isPressed('KeyZ')) {
+                            this.equipWeapon(p.data);
+                            props.splice(i, 1);
+                            AudioSys.play('pickup');
+                        }
+                    }
+                }
             }
         }
     }
-    
-    handleChase(dt) {
-        if(!this.tgt || this.tgt.dead) {
-            this.aiState = 'idle';
+
+    performAttack() {
+        if (this.state === 'HURT' || this.state === 'ATTACK1' || this.state === 'ATTACK2' || this.state === 'ATTACK3') return;
+
+        AudioSys.play('punch');
+        
+        if (this.comboTimer > 0) {
+            this.comboCount++;
+        } else {
+            this.comboCount = 1;
+        }
+        this.comboTimer = C.COMBO_WINDOW;
+
+        if (this.comboCount > 3) this.comboCount = 1;
+
+        const stateName = `ATTACK${this.comboCount}`;
+        this.state = stateName;
+        this.timer = 20 + (this.comboCount * 10);
+        
+        const range = this.weapon ? 60 : 50;
+        const dmg = this.weapon ? 25 : 10 + (this.comboCount * 5);
+        
+        this.hitbox.active = true;
+        this.hitbox.w = range;
+        this.hitbox.h = 40;
+        this.hitbox.dmg = dmg;
+        this.hitbox.x = this.facing === 1 ? this.x + this.w : this.x - range;
+        this.hitbox.y = this.y;
+    }
+
+    trySpecial(enemies) {
+        if (this.specialMeter < C.SPECIAL_COST || this.specialCooldown > 0) return;
+        
+        this.specialMeter -= C.SPECIAL_COST;
+        this.specialCooldown = C.SPECIAL_COOLDOWN;
+        AudioSys.play('special');
+        
+        enemies.forEach(e => {
+            const dist = Math.hypot((this.x - e.x), (this.z - e.z));
+            if (dist < 250) {
+                e.takeDamage(30, this.facing, 0);
+                Game.particles.push({x: e.x, y: e.y, z: e.z, life: 20, color: '#fff'});
+            }
+        });
+        
+        this.flashTime = 30;
+    }
+
+    startGrab(enemy) {
+        this.state = 'GRABBING';
+        this.grabTarget = enemy;
+        enemy.state = 'GRABBED';
+        enemy.vx = 0;
+        enemy.vz = 0;
+        AudioSys.play('grab');
+    }
+
+    grabStrike() {
+        if (!this.grabTarget) return;
+        this.grabTarget.takeDamage(15, this.facing, 0);
+        this.grabTarget.vy = -5;
+        AudioSys.play('punch');
+    }
+
+    grabThrow() {
+        if (!this.grabTarget) return;
+        const t = this.grabTarget;
+        t.state = 'HURT';
+        t.timer = 30;
+        t.vx = this.facing * 10;
+        t.vy = -5;
+        this.grabTarget = null;
+        this.state = 'IDLE';
+        AudioSys.play('throw');
+    }
+
+    equipWeapon(data) {
+        this.weapon = data;
+        Game.spawnFloatingText(this.weapon.name, this.x, this.y - 60, '#FFD700');
+    }
+
+    fireGun() {
+        if (!this.weapon || this.weapon.ammo <= 0) return;
+        if (this.weapon.cooldown > 0) {
+            this.weapon.cooldown--;
             return;
         }
         
-        const dx = this.tgt.x - this.x;
-        const dz = this.tgt.z - this.z;
-        const xDist = Math.abs(dx);
-        const zDist = Math.abs(dz);
+        this.weapon.ammo--;
+        this.weapon.cooldown = 10;
+        this.weapon.firing = true;
+        setTimeout(() => this.weapon.firing = false, 100);
         
-        // Arcade Logic: Prioritize Z alignment first
-        if(zDist > C.ZT) {
-            // Move primarily in Z to align with player
-            this.vz = Math.sign(dz) * 4;
-            this.vx = Math.sign(dx) * 1.5; // Small X movement to not overshoot
-        } else {
-            // Z is aligned - now move in X
-            this.vx = Math.sign(dx) * 3;
-            this.vz = Math.sign(dz) * 1; // Minor Z adjustment
-        }
-        
-        // Update facing direction
-        if(this.vx !== 0) {
-            this.fd = Math.sign(this.vx);
-        }
+        Game.projectiles.push({
+            x: this.facing === 1 ? this.x + this.w : this.x,
+            y: this.y + 20,
+            z: this.z,
+            vx: this.facing * 15,
+            owner: this,
+            dmg: 15,
+            life: 60
+        });
+        AudioSys.play('shoot');
     }
-    
-    handleTelegraph(dt) {
-        this.attackTelegraphTime -= dt;
-        
-        // Stop moving during telegraph
-        this.vx *= 0.8;
-        this.vz *= 0.8;
-        
-        // Visual telegraph: flash orange
-        this.telegraphFlash = true;
-        
-        if(this.attackTelegraphTime <= 0) {
-            // Telegraph complete - execute attack
-            this.aiState = 'idle';
-            this.attackCooldown = 1500; // 1.5s cooldown after attack
-            this.setState(new Attack(this));
+
+    draw(ctx, camX) {
+        super.draw(ctx, camX);
+        if (this.weapon) {
+            ctx.fillStyle = '#fff';
+            ctx.font = '12px Arial';
+            const txt = this.weapon.type === 'gun' ? `${this.weapon.ammo}` : `${this.weapon.durability}`;
+            ctx.fillText(txt, this.x - camX, this.y - 10);
         }
-    }
-    
-    render(ctx) {
-        // Override render to show telegraph effect
-        if(this.aiState === 'telegraph') {
-            ctx.save();
-            const s = 0.5+(this.z-C.FT)/(C.FB-C.FT)*0.5;
-            ctx.scale(s,s);
-            
-            // Draw telegraph indicator (orange glow)
-            const pulse = (Math.sin(Date.now() / 50) + 1) / 2;
-            ctx.fillStyle = `rgba(255, 165, 0, ${0.3 + pulse * 0.4})`;
-            ctx.beginPath();
-            ctx.arc(
-                (this.x + this.width/2)/s,
-                (this.y + this.height)/s,
-                40,
-                0, Math.PI * 2
-            );
-            ctx.fill();
-            
-            ctx.restore();
-        }
-        
-        super.render(ctx);
-    }
-    
-    exit() {
-        // Reset telegraph flag when leaving any state
-        this.telegraphFlash = false;
     }
 }
 
-// Enemy Manager - handles spawning and wave management
-class EnemyManager {
-    constructor(game) {
-        this.game = game;
-        this.spawnQueue = [];
-        this.activeEnemies = [];
-        this.waveNumber = 0;
-        this.enemiesPerWave = 3;
-        this.spawnTimer = 0;
-        this.spawnInterval = 2000; // 2 seconds between spawns in a wave
-        this.waveDelay = 3000; // 3 seconds between waves
-        this.waveTimer = 0;
-        this.isSpawningWave = false;
+// --- ENEMY CLASS ---
+class Enemy extends Entity {
+    constructor(x, z) {
+        super(x, z, 40, 70, '#e74c3c', 'enemy');
+        this.health = 30 + (Game.wave * 5);
+        this.maxHealth = this.health;
+        this.aiTimer = 0;
+        this.action = 'IDLE';
     }
-    
-    spawnEnemy(x, z) {
-        const y = C.FB - C.EH;
-        const enemy = new Enemy(x, y, z);
-        this.game.entities.push(enemy);
-        this.activeEnemies.push(enemy);
-        return enemy;
-    }
-    
-    spawnWave(count) {
-        this.isSpawningWave = true;
-        this.spawnQueue = [];
-        
-        // Generate spawn positions away from player
-        for(let i = 0; i < count; i++) {
-            let x, z;
-            const attempts = 10;
+
+    update(player) {
+        if (this.state === 'DEAD' || this.state === 'GRABBED') {
+            super.update();
+            return;
+        }
+
+        const dx = player.x - this.x;
+        const dz = player.z - this.z;
+        const dist = Math.hypot(dx, dz);
+
+        if (this.state === 'IDLE' || this.state === 'WALK') {
+            this.aiTimer--;
+            if (this.aiTimer <= 0) {
+                this.decideAction(player, dist, dx, dz);
+            }
             
-            for(let attempt = 0; attempt < attempts; attempt++) {
-                // Spawn at edges or behind player
-                const side = Math.floor(Math.random() * 4);
-                const margin = 100;
-                
-                switch(side) {
-                    case 0: // Left
-                        x = C.FL + margin * Math.random();
-                        break;
-                    case 1: // Right
-                        x = C.FR - C.EW - margin * Math.random();
-                        break;
-                    case 2: // Back (far Z)
-                        x = C.FL + Math.random() * (C.FR - C.FL - C.EW);
-                        z = C.FB - margin - Math.random() * 100;
-                        break;
-                    case 3: // Front (close Z)
-                        x = C.FL + Math.random() * (C.FR - C.FL - C.EW);
-                        z = C.FT + margin + Math.random() * 100;
-                        break;
+            if (this.action === 'CHASE') {
+                if (Math.abs(dz) > 20) {
+                    this.vz = Math.sign(dz) * (C.DEPTH_SPEED * 0.8);
+                    this.vx = Math.sign(dx) * 1;
+                } else {
+                    this.vz = Math.sign(dz) * 1;
+                    this.vx = Math.sign(dx) * (C.WALK_SPEED * 0.6);
                 }
-                
-                if(z === undefined) {
-                    z = C.FT + Math.random() * (C.FB - C.FT);
+                this.state = 'WALK';
+            } else if (this.action === 'ATTACK') {
+                this.vx = 0;
+                this.vz = 0;
+                this.state = 'TELEGRAPH';
+                this.timer = 40;
+            } else if (this.action === 'WAIT') {
+                this.vx = 0;
+                this.vz = 0;
+            }
+        } else if (this.state === 'TELEGRAPH') {
+            this.vx = 0;
+            this.vz = 0;
+            if (this.timer === 20) AudioSys.play('warn');
+            if (this.timer === 0) {
+                this.state = 'ATTACK1';
+                this.timer = 20;
+                this.hitbox.active = true;
+                this.hitbox.w = 50;
+                this.hitbox.h = 40;
+                this.hitbox.dmg = 10;
+                this.hitbox.x = this.facing === 1 ? this.x + this.w : this.x - 50;
+                this.hitbox.y = this.y;
+                AudioSys.play('punch');
+            }
+        }
+
+        if (this.hitbox.active && player.state !== 'DEAD' && player.state !== 'GRABBED') {
+             if (Math.abs(player.z - this.z) < C.Z_TOLERANCE &&
+                 this.hitbox.x < player.x + player.w &&
+                 this.hitbox.x + this.hitbox.w > player.x) {
+                 
+                 if (player.state !== 'HURT') {
+                     player.takeDamage(this.hitbox.dmg, this.facing, 0);
+                     this.hitbox.active = false;
+                 }
+             }
+        }
+
+        super.update();
+    }
+
+    decideAction(player, dist, dx, dz) {
+        if (dist < 60 && Math.abs(dz) < 30) {
+            this.action = 'ATTACK';
+            this.aiTimer = 60 + Math.random() * 60;
+            this.facing = dx > 0 ? 1 : -1;
+        } else if (dist < 300) {
+            this.action = 'CHASE';
+            this.aiTimer = 10;
+            this.facing = dx > 0 ? 1 : -1;
+        } else {
+            this.action = 'WAIT';
+            this.aiTimer = 30;
+        }
+    }
+}
+
+// --- PROP / PICKUP SYSTEM ---
+class Prop {
+    constructor(x, z, type, data = null) {
+        this.x = x;
+        this.z = z;
+        this.y = C.GROUND_Y;
+        this.w = 30;
+        this.h = 30;
+        this.type = type;
+        this.data = data;
+        this.health = type === 'barrel' ? 30 : 0;
+        this.flash = 0;
+    }
+
+    update(player, projectiles) {
+        if (this.type === 'barrel') {
+            if (player.hitbox.active && 
+                Math.abs(player.z - this.z) < C.Z_TOLERANCE &&
+                player.hitbox.x < this.x + this.w &&
+                player.hitbox.x + player.hitbox.w > this.x) {
+                    this.takeDamage(player.hitbox.dmg);
+            }
+            for (let p of projectiles) {
+                if (Math.abs(p.z - this.z) < 20 && p.x > this.x && p.x < this.x + this.w) {
+                    this.takeDamage(p.dmg);
+                    p.life = 0;
                 }
-                
-                // Ensure not too close to player
-                const player = this.game.player;
-                const dx = x - player.x;
-                const dz = z - player.z;
-                const dist = Math.sqrt(dx*dx + dz*dz);
-                
-                if(dist > 200) {
-                    this.spawnQueue.push({x, z});
+            }
+        }
+        if (this.flash > 0) this.flash--;
+    }
+
+    takeDamage(amt) {
+        this.health -= amt;
+        this.flash = 5;
+        AudioSys.play('hit');
+        if (this.health <= 0) {
+            this.break();
+        }
+    }
+
+    break() {
+        AudioSys.play('break');
+        Game.createExplosion(this.x, this.z);
+        const r = Math.random();
+        if (r < 0.4) Game.props.push(new Prop(this.x, this.z, 'food'));
+        else if (r < 0.6) {
+            const wType = Math.random() > 0.5 ? 'pipe' : 'gun';
+            Game.props.push(new Prop(this.x, this.z, 'weapon', {
+                type: wType === 'pipe' ? 'melee' : 'gun',
+                name: wType === 'pipe' ? 'PIPE' : 'PISTOL',
+                durability: 15,
+                ammo: 8,
+                cooldown: 0
+            }));
+        }
+        const idx = Game.props.indexOf(this);
+        if (idx > -1) Game.props.splice(idx, 1);
+    }
+
+    draw(ctx, camX) {
+        const sx = this.x - camX;
+        if (this.type === 'barrel') {
+            ctx.fillStyle = this.flash > 0 ? '#fff' : '#8B4513';
+            ctx.fillRect(sx, this.y, this.w, this.h);
+            ctx.fillStyle = '#5D2906';
+            ctx.fillRect(sx+5, this.y+5, this.w-10, this.h-10);
+        } else if (this.type === 'food') {
+            ctx.fillStyle = '#2ecc71';
+            ctx.beginPath();
+            ctx.arc(sx+15, this.y+15, 10, 0, Math.PI*2);
+            ctx.fill();
+            ctx.fillStyle = '#fff';
+            ctx.fillText("FOOD", sx, this.y - 10);
+        } else if (this.type === 'weapon') {
+            ctx.fillStyle = '#f1c40f';
+            ctx.fillRect(sx, this.y+10, this.w, 10);
+            ctx.fillStyle = '#fff';
+            ctx.fillText("WEAPON", sx - 5, this.y - 10);
+            ctx.fillStyle = '#aaa';
+            ctx.fillText("(Press Z)", sx - 10, this.y + 40);
+        }
+    }
+}
+
+// --- MAIN GAME CONTROLLER ---
+const Game = {
+    canvas: document.getElementById('gameCanvas'),
+    ctx: document.getElementById('gameCanvas').getContext('2d'),
+    state: STATE.TITLE,
+    width: 800,
+    height: 600,
+    
+    player: null,
+    enemies: [],
+    props: [],
+    projectiles: [],
+    particles: [],
+    
+    camera: { x: 0 },
+    score: 0,
+    wave: 1,
+    lockPoint: null,
+    levelLength: 3000,
+    
+    init: function() {
+        this.input = new InputManager();
+        this.resetLevel();
+        this.loop();
+        
+        window.addEventListener('keydown', e => {
+            if (this.state === STATE.TITLE && e.code === 'Enter') {
+                this.startGame();
+            } else if (this.state === STATE.GAMEOVER && e.code === 'Enter') {
+                this.resetLevel();
+                this.startGame();
+            }
+        });
+    },
+
+    resetLevel: function() {
+        this.player = new Player(100, 300);
+        this.enemies = [];
+        this.props = [];
+        this.projectiles = [];
+        this.particles = [];
+        this.score = 0;
+        this.wave = 1;
+        this.camera.x = 0;
+        this.lockPoint = null;
+        this.spawnWave();
+    },
+
+    startGame: function() {
+        this.state = STATE.PLAYING;
+        AudioSys.play('start');
+    },
+
+    spawnWave: function() {
+        const count = 2 + Math.floor(this.wave * 1.5);
+        for (let i = 0; i < count; i++) {
+            const ex = 800 + Math.random() * 400 + (this.wave * 200);
+            const ez = C.MIN_Z + Math.random() * (C.MAX_Z - C.MIN_Z);
+            this.enemies.push(new Enemy(ex, ez));
+        }
+        this.updateUI();
+    },
+
+    createProp: function(x, z) {
+        const r = Math.random();
+        if (r < 0.5) this.props.push(new Prop(x, z, 'food'));
+        else this.props.push(new Prop(x, z, 'weapon', {
+            type: 'melee', name: 'KNIFE', durability: 10, ammo: 0, cooldown: 0
+        }));
+    },
+    
+    createExplosion: function(x, z) {
+        for(let i=0; i<10; i++) {
+            this.particles.push({
+                x: x + 15, y: C.GROUND_Y + 15, z: z,
+                vx: (Math.random() - 0.5) * 10,
+                vy: (Math.random() - 0.5) * 10,
+                life: 30, color: '#e67e22'
+            });
+        }
+    },
+
+    spawnFloatingText: function(text, x, y, color='#fff') {
+        this.particles.push({
+            x: x, y: y, z: C.GROUND_Y,
+            vx: 0, vy: -2, life: 40, 
+            text: text, color: color, isText: true
+        });
+    },
+
+    addScore: function(pts) {
+        this.score += pts;
+        this.updateUI();
+    },
+
+    updateUI: function() {
+        document.getElementById('score-val').innerText = this.score;
+        document.getElementById('wave-val').innerText = this.wave;
+        document.getElementById('enemies-val').innerText = this.enemies.filter(e => e.state !== 'DEAD').length;
+        
+        const hpPct = (this.player.health / this.player.maxHealth) * 100;
+        document.getElementById('player-health-bar').style.width = `${Math.max(0, hpPct)}%`;
+        document.getElementById('player-special-bar').style.width = `${this.player.specialMeter}%`;
+        document.getElementById('combo-display').innerText = `COMBO x${this.player.comboCount}`;
+        
+        const enemyHud = document.getElementById('enemy-hud');
+        let target = null;
+        for (let e of this.enemies) {
+            if (e.state !== 'DEAD' && e.health < e.maxHealth) {
+                target = e;
+                break;
+            }
+        }
+        if (target) {
+            enemyHud.style.display = 'block';
+            const eHpPct = (target.health / target.maxHealth) * 100;
+            document.getElementById('enemy-health-bar').style.width = `${Math.max(0, eHpPct)}%`;
+        } else {
+            enemyHud.style.display = 'none';
+        }
+    },
+
+    update: function() {
+        if (this.state !== STATE.PLAYING) return;
+
+        this.input.update();
+        
+        this.player.update(this.input, this.enemies, this.props);
+        if (this.player.health <= 0) {
+            this.state = STATE.GAMEOVER;
+            AudioSys.play('gameover');
+        }
+
+        let targetCamX = this.player.x - 200;
+        targetCamX = Math.max(0, Math.min(targetCamX, this.levelLength - this.width));
+        
+        if (this.lockPoint !== null) {
+            targetCamX = this.lockPoint;
+            if (this.enemies.every(e => e.state === 'DEAD')) {
+                this.lockPoint = null;
+                this.wave++;
+                setTimeout(() => this.spawnWave(), 1000);
+                document.getElementById('message-area').style.display = 'none';
+            }
+        } else {
+            const nextLock = Math.ceil((targetCamX + 100) / 600) * 600;
+            if (nextLock < this.levelLength && targetCamX > nextLock - 100) {
+                this.lockPoint = nextLock;
+                document.getElementById('message-area').style.display = 'block';
+                document.getElementById('message-area').innerText = "LOCKED!";
+                for(let i=0; i<3; i++) {
+                    this.enemies.push(new Enemy(this.lockPoint + 400 + Math.random()*200, C.MIN_Z + Math.random()*300));
+                }
+            }
+        }
+        
+        this.camera.x += (targetCamX - this.camera.x) * 0.1;
+
+        this.enemies.forEach(e => e.update(this.player));
+        this.props.forEach(p => p.update(this.player, this.projectiles));
+        
+        for (let i = this.projectiles.length - 1; i >= 0; i--) {
+            let p = this.projectiles[i];
+            p.x += p.vx;
+            p.life--;
+            
+            for (let e of this.enemies) {
+                if (e.state !== 'DEAD' && Math.abs(e.z - p.z) < 30 && 
+                    p.x > e.x && p.x < e.x + e.w) {
+                    e.takeDamage(p.dmg, Math.sign(p.vx), 0);
+                    p.life = 0;
                     break;
                 }
             }
-        }
-        
-        this.spawnTimer = 0;
-    }
-    
-    update(dt) {
-        // Clean up dead enemies from active list
-        this.activeEnemies = this.activeEnemies.filter(e => !e.dead);
-        
-        // Handle wave spawning
-        if(this.isSpawningWave && this.spawnQueue.length > 0) {
-            this.spawnTimer += dt;
             
-            if(this.spawnTimer >= this.spawnInterval) {
-                const pos = this.spawnQueue.shift();
-                this.spawnEnemy(pos.x, pos.z);
-                this.spawnTimer = 0;
-            }
-        } else if(this.isSpawningWave && this.spawnQueue.length === 0) {
-            this.isSpawningWave = false;
-            this.waveTimer = this.waveDelay;
+            if (p.life <= 0) this.projectiles.splice(i, 1);
         }
-        
-        // Check if all enemies are dead - start new wave
-        if(!this.isSpawningWave && this.activeEnemies.length === 0) {
-            this.waveTimer -= dt;
-            if(this.waveTimer <= 0) {
-                this.waveNumber++;
-                this.enemiesPerWave = Math.min(3 + Math.floor(this.waveNumber * 1.5), 8);
-                this.spawnWave(this.enemiesPerWave);
-            }
-        }
-    }
-    
-    getActiveCount() {
-        return this.activeEnemies.filter(e => !e.dead).length;
-    }
-    
-    getTotalSpawned() {
-        return this.game.entities.filter(e => e.type === 'enemy').length;
-    }
-}
 
-class Game {
-    constructor() {
-        this.canvas=document.getElementById('canvas');this.ctx=this.canvas.getContext('2d');
-        this.input=new Input();this.entities=[];this.player=null;
-        this.lastTime=0;this.fps=0;this.fpsT=0;this.fc=0;this.lastHit='None';
-        this.enemyManager = null;
-        this.init();
-    }
-    init() {
-        this.player=new Player(C.SW/2,C.FB-C.PH,(C.FT+C.FB)/2);
-        this.entities.push(this.player);
-        
-        // Initialize enemy manager and spawn first wave
-        this.enemyManager = new EnemyManager(this);
-        this.enemyManager.spawnWave(3);
-        
-        window.addEventListener('keydown',e=>{if(e.code==='KeyR')this.respawn();});
-        this.loop();
-    }
-    spawn(n) {
-        for(let i=0;i<n;i++) {
-            const x=C.FL+Math.random()*(C.FR-C.FL-C.EW),z=C.FT+Math.random()*(C.FB-C.FT);
-            this.entities.push(new Enemy(x,C.FB-C.EH,z));
+        for (let i = this.particles.length - 1; i >= 0; i--) {
+            let p = this.particles[i];
+            if (p.isText) {
+                p.y += p.vy;
+                p.vy *= 0.9;
+            } else {
+                p.x += p.vx;
+                p.y += p.vy;
+                p.vy += 0.5;
+            }
+            p.life--;
+            if (p.life <= 0) this.particles.splice(i, 1);
         }
-    }
-    respawn() {
-        this.entities=this.entities.filter(e=>!e.dead||e===this.player);
-        if(this.enemyManager) {
-            this.enemyManager.waveNumber = 0;
-            this.enemyManager.enemiesPerWave = 3;
-            this.enemyManager.spawnWave(3);
-        } else {
-            this.spawn(3);
-        }
-    }
-    update(dt) {
-        this.fc++;this.fpsT+=dt;
-        if(this.fpsT>=1000){this.fps=this.fc;this.fc=0;this.fpsT=0;}
-        
-        // Update enemy manager
-        if(this.enemyManager) {
-            this.enemyManager.update(dt);
-        }
-        
-        const rem=[];
-        for(const e of this.entities) if(e.update(dt)) rem.push(e);
-        for(const e of rem) { const i=this.entities.indexOf(e);if(i>-1)this.entities.splice(i,1); }
-        
-        document.getElementById('fps').textContent=this.fps;
-        document.getElementById('state').textContent=this.player.state.name;
-        document.getElementById('hp').textContent=Math.ceil(this.player.hp);
-        document.getElementById('wave').textContent=this.enemyManager ? this.enemyManager.waveNumber : 1;
-        document.getElementById('enemies').textContent=this.entities.filter(e=>e.type==='enemy'&&!e.dead).length;
-        document.getElementById('totalSpawned').textContent=this.enemyManager ? this.enemyManager.getTotalSpawned() : 0;
-        document.getElementById('hitinfo').textContent=this.lastHit;
-    }
-    render() {
-        this.ctx.clearRect(0,0,this.canvas.width,this.canvas.height);
-        const bg=this.ctx.createLinearGradient(0,0,0,C.FB);
-        bg.addColorStop(0,'#2d2d44');bg.addColorStop(1,'#1a1a2e');
-        this.ctx.fillStyle=bg;this.ctx.fillRect(0,0,this.canvas.width,C.FB);
-        const fg=this.ctx.createLinearGradient(0,C.FT,0,C.FB);
-        fg.addColorStop(0,'#3d3d5c');fg.addColorStop(1,'#2a2a3e');
-        this.ctx.fillStyle=fg;this.ctx.fillRect(C.FL,C.FT,C.FR-C.FL,C.FB-C.FT);
-        this.ctx.strokeStyle='rgba(255,255,255,0.1)';this.ctx.lineWidth=1;
-        for(let z=C.FT;z<=C.FB;z+=50){this.ctx.beginPath();this.ctx.moveTo(C.FL,z);this.ctx.lineTo(C.FR,z);this.ctx.stroke();}
-        const sorted=[...this.entities].sort((a,b)=>a.z-b.z);
-        for(const e of sorted) e.render(this.ctx);
-    }
-    loop(t=0) { const dt=t-this.lastTime;this.lastTime=t;this.update(dt);this.render();requestAnimationFrame(t=>this.loop(t)); }
-}
 
-let game;
-window.addEventListener('load',()=>{game=new Game();});
+        this.enemies = this.enemies.filter(e => e.state !== 'DEAD' || e.timer > 0);
+        
+        this.updateUI();
+    },
+
+    draw: function() {
+        this.ctx.fillStyle = '#111';
+        this.ctx.fillRect(0, 0, this.width, this.height);
+
+        if (this.state === STATE.TITLE) {
+            this.drawTitleScreen();
+            return;
+        }
+        
+        if (this.state === STATE.GAMEOVER) {
+            this.drawGameOver();
+            return;
+        }
+
+        this.ctx.fillStyle = '#2c3e50';
+        this.ctx.fillRect(0, 0, this.width, 400);
+        this.ctx.fillStyle = '#34495e';
+        for(let i=0; i<10; i++) {
+            let bx = (i * 300) - (this.camera.x * 0.5);
+            this.ctx.fillRect(bx, 100, 200, 300);
+        }
+
+        const grad = this.ctx.createLinearGradient(0, 400, 0, 600);
+        grad.addColorStop(0, '#555');
+        grad.addColorStop(1, '#222');
+        this.ctx.fillStyle = grad;
+        this.ctx.fillRect(0, 400, this.width, 200);
+
+        const renderList = [
+            this.player, 
+            ...this.enemies, 
+            ...this.props
+        ].filter(e => e);
+        
+        renderList.sort((a, b) => a.z - b.z);
+
+        renderList.forEach(e => e.draw(this.ctx, this.camera.x));
+        
+        this.projectiles.forEach(p => {
+            this.ctx.fillStyle = '#FFD700';
+            this.ctx.beginPath();
+            this.ctx.arc(p.x - this.camera.x, p.y, 6, 0, Math.PI*2);
+            this.ctx.fill();
+        });
+
+        this.particles.forEach(p => {
+            if (p.isText) {
+                this.ctx.fillStyle = p.color;
+                this.ctx.font = 'bold 20px Arial';
+                this.ctx.fillText(p.text, p.x - this.camera.x, p.y);
+            } else {
+                this.ctx.fillStyle = p.color;
+                this.ctx.fillRect(p.x - this.camera.x, p.y, 6, 6);
+            }
+        });
+    },
+
+    drawTitleScreen: function() {
+        this.ctx.fillStyle = '#000';
+        this.ctx.fillRect(0, 0, this.width, this.height);
+        this.ctx.fillStyle = '#3498db';
+        this.ctx.font = 'bold 60px Courier New';
+        this.ctx.textAlign = 'center';
+        this.ctx.fillText("STREETS OF CODE", this.width/2, this.height/2 - 20);
+        this.ctx.fillStyle = '#fff';
+        this.ctx.font = '20px Courier New';
+        this.ctx.fillText("PRESS ENTER TO START", this.width/2, this.height/2 + 40);
+        this.ctx.textAlign = 'left';
+    },
+
+    drawGameOver: function() {
+        this.ctx.fillStyle = 'rgba(0,0,0,0.7)';
+        this.ctx.fillRect(0, 0, this.width, this.height);
+        this.ctx.fillStyle = '#e74c3c';
+        this.ctx.font = 'bold 60px Courier New';
+        this.ctx.textAlign = 'center';
+        this.ctx.fillText("GAME OVER", this.width/2, this.height/2);
+        this.ctx.fillStyle = '#fff';
+        this.ctx.font = '20px Courier New';
+        this.ctx.fillText(`FINAL SCORE: ${this.score}`, this.width/2, this.height/2 + 50);
+        this.ctx.fillText("PRESS ENTER TO RETRY", this.width/2, this.height/2 + 90);
+        this.ctx.textAlign = 'left';
+    },
+
+    loop: function() {
+        this.update();
+        this.draw();
+        requestAnimationFrame(() => this.loop());
+    }
+};
+
+window.onload = () => Game.init();
 </script>
 </body>
 </html>
