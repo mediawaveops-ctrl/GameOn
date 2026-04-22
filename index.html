@@ -1,0 +1,628 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>2.5D Beat Em Up - Phase 2 Combat</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { background: #1a1a2e; display: flex; justify-content: center; align-items: center; min-height: 100vh; font-family: monospace; overflow: hidden; }
+        #container { position: relative; border: 4px solid #4a4a6a; }
+        canvas { display: block; background: linear-gradient(to bottom, #2d2d44, #1a1a2e); }
+        #ui { position: absolute; top: 10px; left: 10px; color: #fff; font-size: 14px; text-shadow: 2px 2px 4px rgba(0,0,0,0.8); pointer-events: none; }
+        #debug { position: absolute; top: 10px; right: 10px; color: #ff0; font-size: 12px; text-align: right; pointer-events: none; }
+        .hint { position: absolute; bottom: 10px; left: 10px; color: #aaa; font-size: 12px; pointer-events: none; }
+    </style>
+</head>
+<body>
+    <div id="container">
+        <canvas id="canvas" width="1024" height="768"></canvas>
+        <div id="ui">
+            <div>FPS: <span id="fps">0</span></div>
+            <div>State: <span id="state">IDLE</span></div>
+            <div>Health: <span id="hp">100</span></div>
+            <div>Wave: <span id="wave">1</span></div>
+        </div>
+        <div id="debug">
+            <div>Enemies: <span id="enemies">0</span></div>
+            <div>Total Spawned: <span id="totalSpawned">0</span></div>
+            <div>Last Hit: <span id="hitinfo">None</span></div>
+        </div>
+        <div class="hint">ARROWS: Move | Z: Attack | X: Jump | R: Respawn</div>
+    </div>
+<script>
+const C = {
+    SW: 1024, SH: 768, FT: 200, FB: 700, FL: 50, FR: 974,
+    PW: 50, PH: 100, EW: 50, EH: 100,
+    WS: 5, RS: 10, JF: -15, G: 0.8,
+    AD: 300, ZT: 40, AR: 60, PD: 25, ED: 10,
+    HSD: 500, KBF: 12, KBD: 0.85, ID: 300, FD: 100,
+    PMH: 100, EMH: 50, DTW: 200, SOY: 5, SS: 0.3
+};
+
+class Input {
+    constructor() { this.keys = {}; this.lkt = {};
+        window.addEventListener('keydown', e => {
+            const k = e.code;
+            if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','KeyZ','KeyX'].includes(k)) e.preventDefault();
+            if(k==='ArrowUp'||k==='ArrowDown') {
+                const now = Date.now(), lt = this.lkt[k]||0;
+                if(now - lt < C.DTW) window.dispatchEvent(new CustomEvent('doubleTap',{detail:{key:k}}));
+                this.lkt[k] = now;
+            }
+            this.keys[k] = true;
+        });
+        window.addEventListener('keyup', e => this.keys[e.code] = false);
+    }
+    isPressed(k) { return this.keys[k] === true; }
+    getDir() {
+        let dx=0, dz=0;
+        if(this.isHeld('ArrowLeft')) dx=-1; if(this.isHeld('ArrowRight')) dx=1;
+        if(this.isHeld('ArrowUp')) dz=-1; if(this.isHeld('ArrowDown')) dz=1;
+        if(dx&&dz) { const l=Math.sqrt(dx*dx+dz*dz); dx/=l; dz/=l; }
+        return {x:dx,z:dz};
+    }
+    isHeld(k) { return this.keys[k]; }
+}
+
+const ES = { IDLE:'IDLE', WALK:'WALK', RUN:'RUN', ATTACK:'ATTACK', JUMP:'JUMP', HURT:'HURT', DEAD:'DEAD' };
+
+class State {
+    constructor(e) { this.e = e; this.name = ''; }
+    enter() {} exit() {} update(dt) {} render(ctx) {}
+}
+
+class Idle extends State {
+    constructor(e) { super(e); this.name = ES.IDLE; }
+    update(dt) {
+        const d = game.input.getDir();
+        if(d.x||d.z) { this.e.setState(new Walk(this.e)); return; }
+        if(game.input.isPressed('KeyZ')) { this.e.setState(new Attack(this.e)); return; }
+        if(game.input.isPressed('KeyX')) { this.e.setState(new Jump(this.e)); return; }
+    }
+}
+
+class Walk extends State {
+    constructor(e) { super(e); this.name = ES.WALK; }
+    enter() { this.e.af=0; this.e.at=0; }
+    update(dt) {
+        const d = game.input.getDir();
+        if(d.z && this.e.wd) { this.e.wd=false; this.e.setState(new Run(this.e)); return; }
+        if(!d.x&&!d.z) { this.e.setState(new Idle(this.e)); return; }
+        if(game.input.isPressed('KeyZ')) { this.e.setState(new Attack(this.e)); return; }
+        if(game.input.isPressed('KeyX')) { this.e.setState(new Jump(this.e)); return; }
+        this.e.vx = d.x*C.WS; this.e.vz = d.z*C.WS;
+        this.e.at += dt;
+        if(this.e.at > 100) { this.e.af=(this.e.af+1)%4; this.e.at=0; }
+    }
+}
+
+class Run extends State {
+    constructor(e) { super(e); this.name = ES.RUN; }
+    enter() { this.e.dt=0; this.e.dd=300; }
+    update(dt) {
+        this.e.dt += dt;
+        if(this.e.dt >= this.e.dd) { this.e.setState(new Idle(this.e)); return; }
+        const d = game.input.getDir();
+        if(d.x||d.z) { this.e.vx=d.x*C.RS; this.e.vz=d.z*C.RS; }
+        if(game.input.isPressed('KeyZ')) { this.e.setState(new Attack(this.e)); return; }
+    }
+}
+
+class Attack extends State {
+    constructor(e) { super(e); this.name = ES.ATTACK; }
+    enter() {
+        this.e.at=0; this.e.as=Date.now(); this.e.hh=false;
+        const dir = this.e.fd||1;
+        this.e.ah = { x:this.e.x+(dir*C.PW), y:this.e.y, z:this.e.z, w:C.AR, h:this.e.h, d:C.ZT };
+    }
+    update(dt) {
+        this.e.at += dt;
+        const el = Date.now()-this.e.as;
+        if(this.e.ah) { const dir=this.e.fd||1; this.e.ah.x=this.e.x+(dir*C.PW/2); this.e.ah.z=this.e.z; }
+        if(el < C.AD/2 && !this.e.hh) this.checkHits();
+        if(el >= C.AD) { this.e.ah=null; this.e.setState(new Idle(this.e)); }
+    }
+    checkHits() {
+        if(!this.e.ah) return;
+        for(const o of game.entities) {
+            if(o===this.e||o.dead) continue;
+            if(this.coll(o)) {
+                const dmg = this.e.type==='player'?C.PD:C.ED;
+                o.takeDamage(dmg, this.e.x);
+                this.e.hh=true;
+                game.lastHit = this.e.type+' hit '+o.type;
+                this.e.ah=null;
+                break;
+            }
+        }
+    }
+    coll(o) {
+        if(!this.e.ah) return false;
+        const a=this.e.ah, b={x:o.x,y:o.y,z:o.z,w:o.width,h:o.height,d:C.ZT};
+        return (a.x<b.x+b.w && a.x+a.w>b.x) && (a.y<b.y+b.h && a.y+a.h>b.y) && Math.abs(a.z-b.z)<C.ZT;
+    }
+    render(ctx) {
+        if(this.e.ah) { ctx.fillStyle='rgba(255,255,0,0.3)'; ctx.fillRect(this.e.ah.x,this.e.ah.y,this.e.ah.w,this.e.ah.h); }
+    }
+}
+
+class Jump extends State {
+    constructor(e) { super(e); this.name = ES.JUMP; }
+    enter() { this.e.vy=C.JF; this.e.air=true; }
+    update(dt) {
+        this.e.vy += C.G; this.e.vx*=0.95; this.e.vz*=0.95;
+        if(this.e.y >= C.FB-this.e.height) {
+            this.e.y=C.FB-this.e.height; this.e.vy=0; this.e.air=false;
+            this.e.setState(new Idle(this.e)); return;
+        }
+        if(game.input.isPressed('KeyZ')) { this.e.setState(new Attack(this.e)); return; }
+    }
+}
+
+class Hurt extends State {
+    constructor(e) { super(e); this.name = ES.HURT; }
+    enter() {
+        this.e.inv=true; this.e.it=C.ID; this.e.flash=true; this.e.ft=C.FD;
+        this.e.hst=C.HSD;
+        const kd = this.e.kbd || -this.e.fd;
+        this.e.vx = kd*C.KBF; this.e.vy=-5; this.e.vz=0;
+    }
+    update(dt) {
+        this.e.vy+=C.G; this.e.vx*=C.KBD;
+        this.e.hst-=dt; this.e.it-=dt; this.e.ft-=dt;
+        if(this.e.ft<=0) this.e.flash=false;
+        if(this.e.it<=0) this.e.inv=false;
+        if(this.e.y>=C.FB-this.e.height) { this.e.y=C.FB-this.e.height; this.e.vy=0; }
+        if(this.e.hst<=0) { this.e.kbd=0; this.e.setState(new Idle(this.e)); }
+    }
+    exit() { this.e.flash=false; }
+}
+
+class Dead extends State {
+    constructor(e) { super(e); this.name = ES.DEAD; }
+    enter() { this.e.deatht=2000; this.e.vx=0; this.e.vz=0; }
+    update(dt) {
+        if(this.e.y<C.FB-this.e.height) {
+            this.e.vy+=C.G; this.e.y+=this.e.vy;
+            if(this.e.y>=C.FB-this.e.height) { this.e.y=C.FB-this.e.height; this.e.vy=0; }
+        }
+        this.e.deatht -= dt;
+    }
+    shouldRemove() { return this.e.deatht <= 0; }
+}
+
+class Entity {
+    constructor(x,y,z,w,h,type) {
+        this.x=x;this.y=y;this.z=z;this.width=w;this.height=h;this.type=type;
+        this.vx=0;this.vy=0;this.vz=0;this.fd=1;this.af=0;this.at=0;this.air=false;this.wd=false;
+        this.ah=null;this.atk=0;this.hh=false;
+        this.maxHp = type==='player'?C.PMH:C.EMH;
+        this.dmg = type==='player'?C.PD:C.ED;
+        this.hp = this.maxHp;
+        this.inv=false;this.it=0;this.flash=false;this.ft=0;this.hst=0;this.kbd=0;
+        this.dead=false;this.deatht=0;
+        this.state = new Idle(this);
+        window.addEventListener('doubleTap', e => this.onDT(e));
+    }
+    onDT(e) {
+        if(this.state.name!==ES.IDLE && this.state.name!==ES.WALK) return;
+        const d = game.input.getDir();
+        if((e.detail.key==='ArrowUp'&&d.z<0)||(e.detail.key==='ArrowDown'&&d.z>0)) this.wd=true;
+    }
+    setState(ns) {
+        if(this.state.exit) this.state.exit();
+        this.state=ns;
+        if(this.state.enter) this.state.enter();
+    }
+    takeDamage(amt, ax) {
+        if(this.inv||this.dead) return false;
+        this.hp -= amt;
+        this.kbd = ax<this.x?1:-1;
+        this.setState(new Hurt(this));
+        if(this.hp<=0) this.die();
+        return true;
+    }
+    die() { this.hp=0;this.dead=true;this.setState(new Dead(this)); }
+    update(dt) {
+        if(this.dead) { if(this.state.shouldRemove) return this.state.shouldRemove(); return false; }
+        this.state.update(dt);
+        this.x+=this.vx;this.y+=this.vy;this.z+=this.vz;
+        if(this.y<C.FB-this.height) { this.vy+=C.G;this.air=true; }
+        else { this.y=C.FB-this.height;this.vy=0;this.air=false; }
+        this.vx*=0.9;this.vz*=0.9;
+        if(this.vx) this.fd=Math.sign(this.vx);
+        this.x=Math.max(C.FL,Math.min(C.FR-this.width,this.x));
+        this.z=Math.max(C.FT,Math.min(C.FB-this.height,this.z));
+        return false;
+    }
+    render(ctx) {
+        this.shadow(ctx);
+        ctx.save();
+        const s = 0.5+(this.z-C.FT)/(C.FB-C.FT)*0.5;
+        ctx.scale(s,s);
+        let col;
+        if(this.dead) col='#555';
+        else if(this.flash) col=(Math.floor(Date.now()/50)%2===0)?'#FFF':this.baseCol();
+        else col=this.baseCol();
+        ctx.fillStyle=col;
+        ctx.fillRect(this.x/s,this.y/s,this.width,this.height);
+        ctx.fillStyle='#2C3E50';
+        const ix=this.fd>0?(this.x+this.width-10)/s:this.x/s;
+        ctx.fillRect(ix,(this.y+20)/s,10,10);
+        if(this.hp<this.maxHp&&!this.dead) {
+            const bw=40,bh=5,pct=this.hp/this.maxHp;
+            ctx.fillStyle='#333';ctx.fillRect((this.x+this.width/2-bw/2)/s,(this.y-15)/s,bw,bh);
+            ctx.fillStyle=pct>0.5?'#0F0':pct>0.25?'#FF0':'#F00';
+            ctx.fillRect((this.x+this.width/2-bw/2)/s,(this.y-15)/s,bw*pct,bh);
+        }
+        if(this.dead) {
+            ctx.fillStyle='#F00';ctx.font='bold 16px monospace';ctx.textAlign='center';
+            ctx.fillText('DEAD',(this.x+this.width/2)/s,(this.y-20)/s);
+        }
+        if(this.state.render) this.state.render(ctx);
+        ctx.restore();
+    }
+    shadow(ctx) {
+        const sy=this.y+this.height+C.SOY,sw=this.width*(1-C.SS),sx=this.x+(this.width-sw)/2;
+        ctx.fillStyle='rgba(0,0,0,'+C.SS+')';
+        ctx.beginPath();ctx.ellipse(sx+sw/2,sy,sw/2,this.height*C.SS/2,0,0,Math.PI*2);ctx.fill();
+    }
+    baseCol() { return this.type==='player'?'#4A90E2':this.type==='enemy'?'#E74C3C':'#9B59B6'; }
+}
+
+class Player extends Entity {
+    constructor(x,y,z) { super(x,y,z,C.PW,C.PH,'player'); this.input=game.input; }
+    update(dt) { super.update(dt); }
+}
+
+class Enemy extends Entity {
+    constructor(x,y,z) { 
+        super(x,y,z,C.EW,C.EH,'enemy'); 
+        this.aiT=0;
+        this.aiState='idle'; // idle, chase, attack, telegraph
+        this.tgt=null;
+        this.attackTelegraphTime=0;
+        this.telegraphDuration=400; // 400ms telegraph before attack lands
+        this.attackCooldown=0;
+        this.preferredZOffset=0; // Slight Z offset to avoid walking directly into punches
+    }
+    
+    update(dt) {
+        if(this.dead) return super.update(dt);
+        
+        this.tgt=game.player;
+        this.attackCooldown -= dt;
+        
+        // Only update AI decision when not in a state
+        if(this.aiState!=='telegraph' && !this.state.name.includes('ATTACK') && !this.state.name.includes('HURT')) {
+            this.aiT -= dt;
+            
+            if(this.aiT<=0 && this.tgt && !this.tgt.dead) {
+                this.makeDecision();
+            }
+        }
+        
+        // Handle different AI states
+        switch(this.aiState) {
+            case 'chase':
+                this.handleChase(dt);
+                break;
+            case 'telegraph':
+                this.handleTelegraph(dt);
+                break;
+            case 'idle':
+            default:
+                this.vx *= 0.9;
+                this.vz *= 0.9;
+                break;
+        }
+        
+        super.update(dt);
+    }
+    
+    makeDecision() {
+        if(!this.tgt || this.tgt.dead) {
+            this.aiState = 'idle';
+            this.aiT = 1000;
+            return;
+        }
+        
+        const dx = this.tgt.x - this.x;
+        const dz = this.tgt.z - this.z;
+        const dist = Math.sqrt(dx*dx + dz*dz);
+        const xDist = Math.abs(dx);
+        const zDist = Math.abs(dz);
+        
+        // Arcade Logic: Check Z alignment first, then X distance
+        if(zDist > C.ZT * 1.5) {
+            // Z is too far - prioritize aligning depth first
+            this.aiState = 'chase';
+            this.aiT = 800 + Math.random() * 600;
+        } else if(xDist < 70 && this.attackCooldown <= 0) {
+            // Close enough and cooldown ready - prepare to attack
+            this.aiState = 'telegraph';
+            this.attackTelegraphTime = this.telegraphDuration;
+            this.fd = dx > 0 ? 1 : -1; // Face the player
+        } else if(xDist > 120) {
+            // Too far on X - move closer
+            this.aiState = 'chase';
+            this.aiT = 600 + Math.random() * 800;
+        } else {
+            // In good position but not attacking - wait or wander slightly
+            if(Math.random() < 0.3) {
+                this.aiState = 'wander';
+                this.aiT = 500 + Math.random() * 500;
+            } else {
+                this.aiState = 'idle';
+                this.aiT = 300 + Math.random() * 400;
+            }
+        }
+    }
+    
+    handleChase(dt) {
+        if(!this.tgt || this.tgt.dead) {
+            this.aiState = 'idle';
+            return;
+        }
+        
+        const dx = this.tgt.x - this.x;
+        const dz = this.tgt.z - this.z;
+        const xDist = Math.abs(dx);
+        const zDist = Math.abs(dz);
+        
+        // Arcade Logic: Prioritize Z alignment first
+        if(zDist > C.ZT) {
+            // Move primarily in Z to align with player
+            this.vz = Math.sign(dz) * 4;
+            this.vx = Math.sign(dx) * 1.5; // Small X movement to not overshoot
+        } else {
+            // Z is aligned - now move in X
+            this.vx = Math.sign(dx) * 3;
+            this.vz = Math.sign(dz) * 1; // Minor Z adjustment
+        }
+        
+        // Update facing direction
+        if(this.vx !== 0) {
+            this.fd = Math.sign(this.vx);
+        }
+    }
+    
+    handleTelegraph(dt) {
+        this.attackTelegraphTime -= dt;
+        
+        // Stop moving during telegraph
+        this.vx *= 0.8;
+        this.vz *= 0.8;
+        
+        // Visual telegraph: flash orange
+        this.telegraphFlash = true;
+        
+        if(this.attackTelegraphTime <= 0) {
+            // Telegraph complete - execute attack
+            this.aiState = 'idle';
+            this.attackCooldown = 1500; // 1.5s cooldown after attack
+            this.setState(new Attack(this));
+        }
+    }
+    
+    render(ctx) {
+        // Override render to show telegraph effect
+        if(this.aiState === 'telegraph') {
+            ctx.save();
+            const s = 0.5+(this.z-C.FT)/(C.FB-C.FT)*0.5;
+            ctx.scale(s,s);
+            
+            // Draw telegraph indicator (orange glow)
+            const pulse = (Math.sin(Date.now() / 50) + 1) / 2;
+            ctx.fillStyle = `rgba(255, 165, 0, ${0.3 + pulse * 0.4})`;
+            ctx.beginPath();
+            ctx.arc(
+                (this.x + this.width/2)/s,
+                (this.y + this.height)/s,
+                40,
+                0, Math.PI * 2
+            );
+            ctx.fill();
+            
+            ctx.restore();
+        }
+        
+        super.render(ctx);
+    }
+    
+    exit() {
+        // Reset telegraph flag when leaving any state
+        this.telegraphFlash = false;
+    }
+}
+
+// Enemy Manager - handles spawning and wave management
+class EnemyManager {
+    constructor(game) {
+        this.game = game;
+        this.spawnQueue = [];
+        this.activeEnemies = [];
+        this.waveNumber = 0;
+        this.enemiesPerWave = 3;
+        this.spawnTimer = 0;
+        this.spawnInterval = 2000; // 2 seconds between spawns in a wave
+        this.waveDelay = 3000; // 3 seconds between waves
+        this.waveTimer = 0;
+        this.isSpawningWave = false;
+    }
+    
+    spawnEnemy(x, z) {
+        const y = C.FB - C.EH;
+        const enemy = new Enemy(x, y, z);
+        this.game.entities.push(enemy);
+        this.activeEnemies.push(enemy);
+        return enemy;
+    }
+    
+    spawnWave(count) {
+        this.isSpawningWave = true;
+        this.spawnQueue = [];
+        
+        // Generate spawn positions away from player
+        for(let i = 0; i < count; i++) {
+            let x, z;
+            const attempts = 10;
+            
+            for(let attempt = 0; attempt < attempts; attempt++) {
+                // Spawn at edges or behind player
+                const side = Math.floor(Math.random() * 4);
+                const margin = 100;
+                
+                switch(side) {
+                    case 0: // Left
+                        x = C.FL + margin * Math.random();
+                        break;
+                    case 1: // Right
+                        x = C.FR - C.EW - margin * Math.random();
+                        break;
+                    case 2: // Back (far Z)
+                        x = C.FL + Math.random() * (C.FR - C.FL - C.EW);
+                        z = C.FB - margin - Math.random() * 100;
+                        break;
+                    case 3: // Front (close Z)
+                        x = C.FL + Math.random() * (C.FR - C.FL - C.EW);
+                        z = C.FT + margin + Math.random() * 100;
+                        break;
+                }
+                
+                if(z === undefined) {
+                    z = C.FT + Math.random() * (C.FB - C.FT);
+                }
+                
+                // Ensure not too close to player
+                const player = this.game.player;
+                const dx = x - player.x;
+                const dz = z - player.z;
+                const dist = Math.sqrt(dx*dx + dz*dz);
+                
+                if(dist > 200) {
+                    this.spawnQueue.push({x, z});
+                    break;
+                }
+            }
+        }
+        
+        this.spawnTimer = 0;
+    }
+    
+    update(dt) {
+        // Clean up dead enemies from active list
+        this.activeEnemies = this.activeEnemies.filter(e => !e.dead);
+        
+        // Handle wave spawning
+        if(this.isSpawningWave && this.spawnQueue.length > 0) {
+            this.spawnTimer += dt;
+            
+            if(this.spawnTimer >= this.spawnInterval) {
+                const pos = this.spawnQueue.shift();
+                this.spawnEnemy(pos.x, pos.z);
+                this.spawnTimer = 0;
+            }
+        } else if(this.isSpawningWave && this.spawnQueue.length === 0) {
+            this.isSpawningWave = false;
+            this.waveTimer = this.waveDelay;
+        }
+        
+        // Check if all enemies are dead - start new wave
+        if(!this.isSpawningWave && this.activeEnemies.length === 0) {
+            this.waveTimer -= dt;
+            if(this.waveTimer <= 0) {
+                this.waveNumber++;
+                this.enemiesPerWave = Math.min(3 + Math.floor(this.waveNumber * 1.5), 8);
+                this.spawnWave(this.enemiesPerWave);
+            }
+        }
+    }
+    
+    getActiveCount() {
+        return this.activeEnemies.filter(e => !e.dead).length;
+    }
+    
+    getTotalSpawned() {
+        return this.game.entities.filter(e => e.type === 'enemy').length;
+    }
+}
+
+class Game {
+    constructor() {
+        this.canvas=document.getElementById('canvas');this.ctx=this.canvas.getContext('2d');
+        this.input=new Input();this.entities=[];this.player=null;
+        this.lastTime=0;this.fps=0;this.fpsT=0;this.fc=0;this.lastHit='None';
+        this.enemyManager = null;
+        this.init();
+    }
+    init() {
+        this.player=new Player(C.SW/2,C.FB-C.PH,(C.FT+C.FB)/2);
+        this.entities.push(this.player);
+        
+        // Initialize enemy manager and spawn first wave
+        this.enemyManager = new EnemyManager(this);
+        this.enemyManager.spawnWave(3);
+        
+        window.addEventListener('keydown',e=>{if(e.code==='KeyR')this.respawn();});
+        this.loop();
+    }
+    spawn(n) {
+        for(let i=0;i<n;i++) {
+            const x=C.FL+Math.random()*(C.FR-C.FL-C.EW),z=C.FT+Math.random()*(C.FB-C.FT);
+            this.entities.push(new Enemy(x,C.FB-C.EH,z));
+        }
+    }
+    respawn() {
+        this.entities=this.entities.filter(e=>!e.dead||e===this.player);
+        if(this.enemyManager) {
+            this.enemyManager.waveNumber = 0;
+            this.enemyManager.enemiesPerWave = 3;
+            this.enemyManager.spawnWave(3);
+        } else {
+            this.spawn(3);
+        }
+    }
+    update(dt) {
+        this.fc++;this.fpsT+=dt;
+        if(this.fpsT>=1000){this.fps=this.fc;this.fc=0;this.fpsT=0;}
+        
+        // Update enemy manager
+        if(this.enemyManager) {
+            this.enemyManager.update(dt);
+        }
+        
+        const rem=[];
+        for(const e of this.entities) if(e.update(dt)) rem.push(e);
+        for(const e of rem) { const i=this.entities.indexOf(e);if(i>-1)this.entities.splice(i,1); }
+        
+        document.getElementById('fps').textContent=this.fps;
+        document.getElementById('state').textContent=this.player.state.name;
+        document.getElementById('hp').textContent=Math.ceil(this.player.hp);
+        document.getElementById('wave').textContent=this.enemyManager ? this.enemyManager.waveNumber : 1;
+        document.getElementById('enemies').textContent=this.entities.filter(e=>e.type==='enemy'&&!e.dead).length;
+        document.getElementById('totalSpawned').textContent=this.enemyManager ? this.enemyManager.getTotalSpawned() : 0;
+        document.getElementById('hitinfo').textContent=this.lastHit;
+    }
+    render() {
+        this.ctx.clearRect(0,0,this.canvas.width,this.canvas.height);
+        const bg=this.ctx.createLinearGradient(0,0,0,C.FB);
+        bg.addColorStop(0,'#2d2d44');bg.addColorStop(1,'#1a1a2e');
+        this.ctx.fillStyle=bg;this.ctx.fillRect(0,0,this.canvas.width,C.FB);
+        const fg=this.ctx.createLinearGradient(0,C.FT,0,C.FB);
+        fg.addColorStop(0,'#3d3d5c');fg.addColorStop(1,'#2a2a3e');
+        this.ctx.fillStyle=fg;this.ctx.fillRect(C.FL,C.FT,C.FR-C.FL,C.FB-C.FT);
+        this.ctx.strokeStyle='rgba(255,255,255,0.1)';this.ctx.lineWidth=1;
+        for(let z=C.FT;z<=C.FB;z+=50){this.ctx.beginPath();this.ctx.moveTo(C.FL,z);this.ctx.lineTo(C.FR,z);this.ctx.stroke();}
+        const sorted=[...this.entities].sort((a,b)=>a.z-b.z);
+        for(const e of sorted) e.render(this.ctx);
+    }
+    loop(t=0) { const dt=t-this.lastTime;this.lastTime=t;this.update(dt);this.render();requestAnimationFrame(t=>this.loop(t)); }
+}
+
+let game;
+window.addEventListener('load',()=>{game=new Game();});
+</script>
+</body>
+</html>
